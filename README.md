@@ -24,7 +24,7 @@ A professional macOS script that creates beautiful, installer-ready DMG files fr
 
 1. Download the script:
 ```bash
-curl -O https://your-repo/create_dmg.sh
+curl -O https://github.com/Kristapsp13/DMG-creator-script.git/create_dmg.sh 
 chmod +x create_dmg.sh
 ```
 
