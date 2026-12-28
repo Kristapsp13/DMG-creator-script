@@ -6,15 +6,15 @@ A professional macOS script that creates beautiful, installer-ready DMG files fr
 
 - ✨ **Custom Background** - Gradient background with installation arrow
 - 📱 **Professional Layout** - App positioned on left, Applications link on right
-- 🎯 **Material Design Arrow** - Thick, modern arrow pointing from app to Applications
+- 🎯 **Installation Arrow** - Clean arrow pointing from app to Applications
 - 🖼️ **Custom Volume Icon** - Uses your app's icon for the DMG volume
 - 📦 **Version Support** - Optional versioning in filename
 - 🔧 **Multiple Fallbacks** - Python PIL, ImageMagick, or basic backgrounds
-- 🍎 **Native macOS Tools** - Uses hdiutil, AppleScript, and SetFile
+- 🍎 **Native macOS Tools** - Uses diskutil, AppleScript, and SetFile
 
 ## Requirements
 
-- macOS with developer tools (Xcode Command Line Tools)
+- A recent macOS that has `diskutil image create` (tested on macOS 27.2), with developer tools (Xcode Command Line Tools)
 - Your .app bundle
 - **Optional but recommended:**
   - Python 3 with PIL/Pillow for best arrow quality
@@ -59,8 +59,8 @@ The script generates a professional DMG with:
 
 ### Visual Elements
 - **Background:** Light gray to white gradient
-- **Arrow:** 12px thick Material Design style arrow
-- **Arrow Style:** Sharp triangle tip with rounded line caps
+- **Arrow:** 8px thick arrow (12px with the ImageMagick fallback)
+- **Arrow Style:** Sharp triangle tip
 - **Volume Icon:** Your app's icon (if available)
 
 ### Files Included
@@ -84,11 +84,13 @@ DMG_NAME="${APP_NAME}.dmg"  # Without version
 
 ### 2. **DMG Creation**
 ```bash
-# Create temporary 200MB DMG
-hdiutil create -size 200m -fs HFS+ -volname "$VOLUME_NAME" "$TEMP_DMG"
+# Create temporary 200MB DMG in /tmp, so your own folder paths don't end up in the final DMG
+WORK_DIR=$(mktemp -d /tmp/dmg-creator.XXXXXX)
+TEMP_DMG="$WORK_DIR/${APP_NAME}_temp.dmg"
+diskutil image create blank --size 200m --fs APFS --volumeName "$VOLUME_NAME" "$TEMP_DMG"
 
 # Mount it
-hdiutil attach "$TEMP_DMG" -mountpoint "$MOUNT_POINT"
+diskutil image attach --mountPoint "$MOUNT_POINT" "$TEMP_DMG"
 ```
 
 ### 3. **Content Setup**
@@ -106,7 +108,7 @@ The script tries multiple methods in order:
 #### Method 1: Python PIL (Best Quality)
 ```python
 # Creates 600x400 gradient background
-# Draws 12px thick arrow with rounded caps
+# Draws 8px thick arrow
 # Sharp triangle pointing to Applications
 ```
 
@@ -141,17 +143,17 @@ cp "$APP_BUNDLE/Contents/Resources/AppIcon.icns" "$MOUNT_POINT/.VolumeIcon.icns"
 SetFile -a V "$MOUNT_POINT/.background"
 
 # Unmount and compress
-hdiutil detach "$MOUNT_POINT"
-hdiutil convert "$TEMP_DMG" -format UDZO -imagekey zlib-level=9 -o "$DMG_NAME"
+diskutil eject "$MOUNT_POINT"
+diskutil image create from --format UDZO "$TEMP_DMG" "$DMG_NAME"
 ```
 
 ## Customization
 
 ### Arrow Styling
-The arrow is designed with Material Design principles:
-- **Thickness:** 12px for bold visibility
+The arrow drawn with Python PIL:
+- **Thickness:** 8px
 - **Length:** Shortened to not overlap with triangle
-- **Style:** Sharp triangle tip, rounded line caps
+- **Style:** Sharp triangle tip
 - **Color:** Medium gray (`#646464` / `rgb(100,100,100)`)
 
 ### Positions
@@ -159,8 +161,8 @@ Current layout positions:
 ```python
 app_x, app_y = 150, 200        # App icon position
 apps_x, apps_y = 450, 200      # Applications position
-arrow_start_x = app_x + 90     # Arrow starts closer to icon center
-arrow_end_x = apps_x - 90      # Arrow ends closer to Applications
+arrow_start_x = app_x + 80     # Arrow starts right of the app icon
+arrow_end_x = apps_x - 80      # Arrow ends left of Applications
 ```
 
 ### Background
@@ -184,8 +186,8 @@ Install ImageMagick:
 brew install imagemagick
 ```
 
-### "AppleScript configuration failed"
-This is normal - the DMG will still work without custom appearance.
+### "Some of the DMG layout could not be applied"
+The DMG still installs the app, but its background or icon positions may be missing. The warning lists the steps that failed. A common cause is that your terminal isn't allowed to control Finder: check System Settings > Privacy & Security > Automation, then run the script again.
 
 ### DMG won't mount
 Check that your .app bundle is valid:
@@ -214,12 +216,13 @@ YourApp.dmg (mounted)
 ```
 
 ### Dependencies
-- **Required:** macOS, hdiutil, SetFile, osascript
+- **Required:** macOS, diskutil, SetFile, osascript
 - **Optional:** Python 3 + PIL, ImageMagick
 - **Fallback:** Built-in macOS image tools
 
 ### Compatibility
-- **macOS:** 10.12+ (tested on modern versions)
+- **Building:** a recent macOS that has `diskutil image create` (tested on macOS 27.2)
+- **Opening the DMG:** the volume is APFS, so it is not suitable for apps that support macOS 10.12 or older
 - **Python:** 3.6+ with PIL/Pillow
 - **ImageMagick:** v6 or v7 (auto-detected)
 

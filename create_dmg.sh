@@ -24,7 +24,6 @@ else
     DMG_NAME="${APP_NAME}.dmg"
 fi
 
-TEMP_DMG="${APP_NAME}_temp.dmg"
 MOUNT_POINT="/tmp/${APP_NAME}_dmg"
 VOLUME_NAME="$APP_NAME"
 
@@ -34,19 +33,35 @@ if [ ! -d "$APP_BUNDLE" ]; then
     exit 1
 fi
 
+# Build the temporary DMG in /tmp: Finder records its path in the final DMG's
+# .DS_Store, so building it here keeps the user's own folders out of it
+WORK_DIR=$(mktemp -d /tmp/dmg-creator.XXXXXX)
+TEMP_DMG="$WORK_DIR/${APP_NAME}_temp.dmg"
+MOUNTED=0
+
+# Unmount and remove temporary files, even if the script fails
+cleanup() {
+    if [ "$MOUNTED" -eq 1 ]; then
+        diskutil eject "$MOUNT_POINT" >/dev/null 2>&1 || true
+    fi
+    rm -rf "$WORK_DIR"
+}
+trap cleanup EXIT
+
 echo "Creating DMG for $APP_NAME..."
 
 # Clean up any existing files
-rm -f "$DMG_NAME" "$TEMP_DMG"
+rm -f "$DMG_NAME"
 rm -rf "$MOUNT_POINT"
 
 # Create temporary DMG (larger size to accommodate files and formatting)
 echo "Creating temporary DMG..."
-hdiutil create -size 200m -fs HFS+ -volname "$VOLUME_NAME" "$TEMP_DMG"
+diskutil image create blank --size 200m --fs APFS --volumeName "$VOLUME_NAME" "$TEMP_DMG"
 
 # Mount the temporary DMG
 echo "Mounting temporary DMG..."
-hdiutil attach "$TEMP_DMG" -mountpoint "$MOUNT_POINT"
+diskutil image attach --mountPoint "$MOUNT_POINT" "$TEMP_DMG"
+MOUNTED=1
 
 # Copy the app to the DMG
 echo "Copying $APP_BUNDLE to DMG..."
@@ -75,67 +90,60 @@ def create_dmg_background(output_path):
     image = Image.new('RGB', (width, height))
     draw = ImageDraw.Draw(image)
     
-    # Create subtle gradient from light gray to white
+    # Create subtle gradient
     for y in range(height):
         color_value = int(245 + (255 - 245) * (y / height))
         draw.line([(0, y), (width, y)], fill=(color_value, color_value, color_value))
     
-    # Icon positions (matching the AppleScript positions)
+    # Icon positions
     app_x, app_y = 150, 200
     apps_x, apps_y = 450, 200
     
-    # Draw prettier arrow from app to Applications - shorter and thicker
-    arrow_start_x = app_x + 90  # Start closer to center of app icon
+    # Arrow parameters
+    arrow_color = (100, 100, 100)
+    line_width = 8  # Thinner line for cleaner look
+    
+    # Arrow shaft start and end points
+    arrow_start_x = app_x + 80
     arrow_start_y = app_y
-    arrow_end_x = apps_x - 90   # End closer to center of Applications icon
+    arrow_end_x = apps_x - 80
     arrow_end_y = apps_y
     
-    # Draw arrow line with rounded caps
-    arrow_color = (100, 100, 100)
-    line_width = 12  # Much thicker shaft for a bolder look
+    # Arrow head parameters
+    arrow_head_length = 40
+    arrow_head_width = 30
     
-    # Arrow head - bigger and more proportional to the thick shaft
-    arrow_length = 35
-    arrow_angle = math.atan2(arrow_end_y - arrow_start_y, arrow_end_x - arrow_start_x)
+    # Calculate arrow direction
+    dx = arrow_end_x - arrow_start_x
+    dy = arrow_end_y - arrow_start_y
+    angle = math.atan2(dy, dx)
     
-    # Calculate arrow head points - make it proportional to thick shaft
-    head_angle1 = arrow_angle + math.pi * 0.65  # Slightly narrower for better proportion
-    head_angle2 = arrow_angle - math.pi * 0.65
+    # Calculate where to stop the line (before arrow head)
+    line_end_x = arrow_end_x - (arrow_head_length * 0.7) * math.cos(angle)
+    line_end_y = arrow_end_y - (arrow_head_length * 0.7) * math.sin(angle)
     
-    head_x1 = arrow_end_x + arrow_length * math.cos(head_angle1)
-    head_y1 = arrow_end_y + arrow_length * math.sin(head_angle1)
-    head_x2 = arrow_end_x + arrow_length * math.cos(head_angle2)
-    head_y2 = arrow_end_y + arrow_length * math.sin(head_angle2)
+    # Draw clean shaft with rounded ends using antialiasing
+    draw.line(
+        [(arrow_start_x, arrow_start_y), (line_end_x, line_end_y)],
+        fill=arrow_color,
+        width=line_width,
+        joint="round"
+    )
     
-    # Shorten the line so it doesn't overlap with triangle tip
-    line_end_x = arrow_end_x - 8  # Stop the line 8 pixels before the triangle tip
-    line_end_y = arrow_end_y
+    # Calculate arrow head points
+    arrow_head_points = [
+        (arrow_end_x, arrow_end_y),  # Tip
+        (arrow_end_x - arrow_head_length * math.cos(angle - math.pi/6),
+         arrow_end_y - arrow_head_length * math.sin(angle - math.pi/6)),
+        (arrow_end_x - arrow_head_length * math.cos(angle + math.pi/6),
+         arrow_end_y - arrow_head_length * math.sin(angle + math.pi/6))
+    ]
     
-    # Draw main arrow line (shortened to not overlap triangle)
-    draw.line([(arrow_start_x, arrow_start_y), (line_end_x, line_end_y)],
-              fill=arrow_color, width=line_width)
-    
-    # Add rounded caps only to the line ends to hide rectangular corners
-    cap_radius = line_width // 2
-    
-    # Start cap (rounded)
-    draw.ellipse([
-        arrow_start_x - cap_radius, arrow_start_y - cap_radius,
-        arrow_start_x + cap_radius, arrow_start_y + cap_radius
-    ], fill=arrow_color)
-    
-    # End cap (rounded) - covers the rectangular end near triangle
-    draw.ellipse([
-        line_end_x - cap_radius, line_end_y - cap_radius,
-        line_end_x + cap_radius, line_end_y + cap_radius
-    ], fill=arrow_color)
-    
-    # Draw arrow head - clean sharp triangle
-    draw.polygon([(arrow_end_x, arrow_end_y), (head_x1, head_y1), (head_x2, head_y2)],
-                 fill=arrow_color)
+    # Draw arrow head
+    draw.polygon(arrow_head_points, fill=arrow_color)
     
     # Save the image
-    image.save(output_path)
+    image.save(output_path, 'PNG')
 
 if __name__ == "__main__":
     print("Starting background creation...")
@@ -284,6 +292,7 @@ fi
 # Alternative approach: Use AppleScript but with a simpler, more reliable method
 echo "Trying simplified AppleScript configuration..."
 cat > /tmp/dmg_setup_simple.applescript << EOF
+set problems to ""
 tell application "Finder"
     try
         -- Open the volume directly
@@ -312,6 +321,8 @@ tell application "Finder"
                 -- Alternative method using POSIX path
                 set bg_file to POSIX file ("$MOUNT_POINT/.background/background.png") as alias
                 set background picture of icon_view_options to bg_file
+            on error errStr
+                set problems to problems & "background: " & errStr & linefeed
             end try
         end try
         
@@ -319,25 +330,37 @@ tell application "Finder"
         tell dmg_window
             try
                 set position of item "$APP_NAME.app" to {150, 200}
+            on error errStr
+                set problems to problems & "app position: " & errStr & linefeed
             end try
             try
                 set position of item "Applications" to {450, 200}
+            on error errStr
+                set problems to problems & "Applications position: " & errStr & linefeed
             end try
         end tell
         
         -- Update and close
-        update dmg_window without registering applications
+        update (POSIX file "$MOUNT_POINT" as alias) without registering applications
         delay 2
         close dmg_window
         
     on error errStr
-        -- Silently continue if AppleScript fails
+        set problems to problems & "window setup: " & errStr & linefeed
     end try
 end tell
+return problems
 EOF
 
-# Execute simplified AppleScript (suppress all output/errors)
-osascript /tmp/dmg_setup_simple.applescript >/dev/null 2>&1 || echo "Note: Visual customization skipped (will still create functional DMG)"
+# Run the AppleScript; it returns a list of the steps that failed (empty if none)
+# stderr is only used if osascript itself fails, as it can contain harmless system messages
+if ! LAYOUT_PROBLEMS=$(osascript /tmp/dmg_setup_simple.applescript 2>"$WORK_DIR/osascript.err"); then
+    LAYOUT_PROBLEMS="osascript failed: $(cat "$WORK_DIR/osascript.err")"
+fi
+if [ -n "$LAYOUT_PROBLEMS" ]; then
+    echo "WARNING: Some of the DMG layout could not be applied:" >&2
+    echo "$LAYOUT_PROBLEMS" >&2
+fi
 
 # Clean up AppleScript
 rm -f /tmp/dmg_setup_simple.applescript /tmp/create_ds_store.py
@@ -360,20 +383,25 @@ SetFile -a V "$MOUNT_POINT/.background"
 
 # Unmount the DMG
 echo "Unmounting DMG..."
-hdiutil detach "$MOUNT_POINT"
+diskutil eject "$MOUNT_POINT"
+MOUNTED=0
 
 # Convert to compressed DMG
 echo "Converting to final DMG..."
-hdiutil convert "$TEMP_DMG" -format UDZO -imagekey zlib-level=9 -o "$DMG_NAME"
-
-# Clean up temporary DMG
-rm -f "$TEMP_DMG"
+diskutil image create from --format UDZO "$TEMP_DMG" "$DMG_NAME"
 
 echo "DMG created successfully: $DMG_NAME"
 echo ""
 echo "The DMG includes:"
 echo "- Your app: $APP_NAME.app"
 echo "- Applications folder link"
-echo "- Custom background image"
-echo "- Proper icon positioning"
 echo "- Volume custom icon (if app has icon)"
+if [ -z "$LAYOUT_PROBLEMS" ]; then
+    echo "- Custom background image"
+    echo "- Proper icon positioning"
+else
+    echo ""
+    echo "WARNING: The layout is incomplete. The DMG still installs the app, but check"
+    echo "how it looks in Finder before sharing it. Problems:"
+    echo "$LAYOUT_PROBLEMS"
+fi
